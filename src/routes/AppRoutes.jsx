@@ -14,7 +14,11 @@ const QuotationFormPage = lazy(() => import('@/features/quotations/QuotationForm
 const QuotationDetailPage = lazy(() => import('@/features/quotations/QuotationDetailPage'));
 const DashboardPage = lazy(() => import('@/features/plots/DashboardPage'));
 const GalleryPage = lazy(() => import('@/features/gallery/GalleryPage'));
-
+const BookingListPage = lazy(() => import('@/features/booking/BookingListPage'));
+const BookingFormPage = lazy(() => import('@/features/booking/BookingFormPage'));
+const BookingDetailPage = lazy(() => import('@/features/booking/BookingDetailPage'));
+const PaymentsPage = lazy(() => import('@/features/payments/PaymentsPage'));
+const SiteVisitsPage = lazy(() => import('@/features/siteVisits/SiteVisitsPage'));
 export function AppRoutes() {
   return (
     <Suspense fallback={<PageLoader />}>
@@ -30,6 +34,9 @@ export function AppRoutes() {
           {/* Tab pages (inside the shell) */}
           <Route element={<AppShell />}>
             <Route path="/quotations" element={<QuotationListPage />} />
+            <Route path="/bookings" element={<BookingListPage />} />
+              <Route path="/payments" element={<PaymentsPage />} />
+              <Route path="/site-visits" element={<SiteVisitsPage />} />
             <Route element={<RequireAuth adminOnly />}>
               <Route path="/overview" element={<OverviewPage />} />
               <Route path="/employees" element={<EmployeeListPage />} />
@@ -40,6 +47,12 @@ export function AppRoutes() {
           <Route path="/quotations/new" element={<QuotationFormPage />} />
           <Route path="/quotations/:id" element={<QuotationDetailPage />} />
           <Route path="/quotations/:id/edit" element={<QuotationFormPage />} />
+
+    <Route path="/bookings/new" element={<BookingFormPage />} />
+          <Route path="/bookings/:id" element={<BookingDetailPage />} />
+          <Route path="/bookings/:id/edit" element={<BookingFormPage />} />
+       
+
 
           <Route element={<RequireAuth adminOnly />}>
             <Route path="/layouts" element={<DashboardPage />} />

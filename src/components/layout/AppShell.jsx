@@ -10,6 +10,9 @@ const ADMIN_NAV = [
   { to: '/overview', label: 'Overview', icon: LayoutDashboard },
   { to: '/employees', label: 'Employees', icon: Users },
   { to: '/quotations', label: 'Quotations', icon: FileText },
+  { to: '/Bookings', label: 'Bookings', icon: FileText },
+  { to: '/payments', label: 'Payments', icon: FileText },
+  { to: '/site-visits', label: 'Site Visits', icon: FileText },
 ];
 
 /**

@@ -7,8 +7,15 @@ import { plainFmt } from '@/theme/quotationTokens';
 /**
  * Search or pick a plot from the available layouts in the Bright Sai Builders theme.
  * Calls onSelect({ mapId, mapName, plot, rates }) and onClear().
+ *
+ * onlyAvailable - hide every plot that is not Available (Booked, Token,
+ * Agreement, Sold…). The booking form uses it; quotations show all plots.
  */
-export default function LayoutPlotPicker({ selected, onSelect, onClear }) {
+const isAvailable = (plot) => String(plot.status || 'Available').trim().toLowerCase() === 'available';
+
+export default function LayoutPlotPicker({
+  selected, onSelect, onClear, onlyAvailable = false,
+}) {
   const [maps, setMaps] = useState([]);
   const [layoutId, setLayoutId] = useState('');
   const [layoutData, setLayoutData] = useState(null);
@@ -61,14 +68,15 @@ export default function LayoutPlotPicker({ selected, onSelect, onClear }) {
 
   const layoutPlots = useMemo(() => {
     if (!layoutData?.plots) return [];
-    return filterAndSortPlots(layoutData.plots, {
+    const plots = onlyAvailable ? layoutData.plots.filter(isAvailable) : layoutData.plots;
+    return filterAndSortPlots(plots, {
       search: '',
       status: 'All',
       category: 'All',
       sortBy: 'plotNo',
       rates: layoutData.categoryRates ?? {},
     });
-  }, [layoutData]);
+  }, [layoutData, onlyAvailable]);
 
   const pick = (hit) => {
     setMatches(null);
@@ -100,7 +108,8 @@ export default function LayoutPlotPicker({ selected, onSelect, onClear }) {
 
     setSearching(true);
     try {
-      const { hits } = await searchPlots(q);
+      const found = await searchPlots(q);
+      const hits = onlyAvailable ? found.hits.filter((h) => isAvailable(h.plot)) : found.hits;
       const enriched = await Promise.all(hits.map(async (h) => {
         let m = mapCacheRef.current.get(h.mapId);
         if (!m) {
@@ -176,7 +185,7 @@ export default function LayoutPlotPicker({ selected, onSelect, onClear }) {
             {layoutId && (
               <label className="qm-field">
                 <Eyebrow style={{ marginBottom: 5 }}>
-                  {loadingLayout ? 'Loading plots…' : `Select plot (${layoutPlots.length})`}
+                  {loadingLayout ? 'Loading plots…' : `${onlyAvailable ? 'Available plots' : 'Select plot'} (${layoutPlots.length})`}
                 </Eyebrow>
                 <select
                   className="qm-input"
@@ -228,7 +237,7 @@ export default function LayoutPlotPicker({ selected, onSelect, onClear }) {
 
           {matches && matches.length === 0 && (
             <div className="qm-picker-hint">
-              No plot matching “{query}” found{layoutData ? ` in ${layoutData.name}` : ' in available layouts'}.
+              No {onlyAvailable ? 'available ' : ''}plot matching “{query}” found{layoutData ? ` in ${layoutData.name}` : ' in available layouts'}.
             </div>
           )}
 
