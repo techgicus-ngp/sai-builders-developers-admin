@@ -184,7 +184,7 @@ export default function DashboardPage() {
         />
       )}
       {editing && (
-        <PlotEditModal plot={editing} rates={rates} onClose={() => setEditing(null)} onSave={(p) => dash.updatePlot(p)} />
+        <PlotEditModal plot={editing} rates={rates} mapName={map.name} onClose={() => setEditing(null)} onSave={(p) => dash.updatePlot(p)} />
       )}
     </div>
   );

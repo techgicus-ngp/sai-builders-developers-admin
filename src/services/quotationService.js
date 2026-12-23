@@ -1,48 +1,86 @@
 import {
-  addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, onSnapshot, query, updateDoc, where,
+  addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, onSnapshot,
+  orderBy, query, updateDoc,
 } from 'firebase/firestore';
+
 import { db } from '@/config/firebase';
 import { COLLECTIONS } from '@/config/constants';
-import { normalizeQuotation, serializeQuotation } from '@/models/quotation';
+import { fromDoc } from '@/utils/quote';
 
-const col = () => collection(db, COLLECTIONS.quotations);
+export const QUOTATIONS = COLLECTIONS.quotations;
 
-const byDateDesc = (a, b) => b.quotationDate - a.quotationDate;
+const col = () => collection(db, QUOTATIONS);
 
-/**
- * Sorting happens client-side so no composite Firestore index is needed
- * (the Flutter app required `createdByUid + quotationDate`).
- */
-function subscribe(q, onData, onError) {
+const ts = (v) => {
+  if (!v) return 0;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000;
+  const t = (v instanceof Date ? v : new Date(v)).getTime();
+  return Number.isNaN(t) ? 0 : t;
+};
+
+/* Field names a quotation's owner uid might be stored under. */
+const OWNER_FIELDS = [
+  'createdByUid', 'created_by_uid', 'createdBy', 'employeeId',
+  'employeeUid', 'userId', 'uid',
+];
+
+const ownedBy = (raw, uid) =>
+  OWNER_FIELDS.some((f) => raw[f] != null && String(raw[f]) === String(uid));
+
+export async function createQuotation(data) {
+  const ref = await addDoc(col(), data);
+  return ref.id;
+}
+
+export function updateQuotation(id, data) {
+  return updateDoc(doc(db, QUOTATIONS, id), data);
+}
+
+export function deleteQuotation(id) {
+  return deleteDoc(doc(db, QUOTATIONS, id));
+}
+
+export async function getQuotation(id) {
+  const snap = await getDoc(doc(db, QUOTATIONS, id));
+  return snap.exists() ? fromDoc(snap.data(), snap.id) : null;
+}
+
+export function watchAllQuotations(onChange, onError) {
   return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => normalizeQuotation(d.data(), d.id)).sort(byDateDesc)),
+    query(col(), orderBy('quotationDate', 'desc')),
+    (snap) => onChange(snap.docs.map((d) => fromDoc(d.data(), d.id))),
     onError,
   );
 }
 
-export const subscribeAllQuotations = (onData, onError) => subscribe(query(col()), onData, onError);
-
-export const subscribeEmployeeQuotations = (uid, onData, onError) =>
-  subscribe(query(col(), where('createdByUid', '==', uid)), onData, onError);
-
-export async function createQuotation(quotation) {
-  const ref = await addDoc(col(), serializeQuotation(quotation));
-  return ref.id;
+/**
+ * Live quotations for one employee, or all quotations when isAdmin is true.
+ * Sorting & owner matching run client-side so no composite index is needed.
+ */
+export function watchEmployeeQuotations(uid, onChange, onError, { isAdmin = false } = {}) {
+  return onSnapshot(
+    col(),
+    (snap) => {
+      try {
+        const all = snap.docs.map((d) => ({ id: d.id, raw: d.data() }));
+        const filtered = isAdmin
+          ? all
+          : all.filter((x) => ownedBy(x.raw, uid));
+        const list = filtered.map((x) => fromDoc(x.raw, x.id));
+        list.sort((a, b) => ts(b.quotationDate) - ts(a.quotationDate));
+        onChange(list);
+      } catch (e) {
+        console.error('[quotations] processing failed', e);
+        onError(e);
+      }
+    },
+    onError,
+  );
 }
 
-export const updateQuotation = (id, quotation) =>
-  updateDoc(doc(db, COLLECTIONS.quotations, id), serializeQuotation(quotation));
-
-export const deleteQuotation = (id) => deleteDoc(doc(db, COLLECTIONS.quotations, id));
-
-/** Cheap aggregate count (1 read) for the overview card. */
+/** Aggregate count for the admin overview card. */
 export async function countQuotations() {
   const snap = await getCountFromServer(col());
   return snap.data().count;
-}
-
-export async function getQuotation(id) {
-  const snap = await getDoc(doc(db, COLLECTIONS.quotations, id));
-  return snap.exists() ? normalizeQuotation(snap.data(), snap.id) : null;
 }

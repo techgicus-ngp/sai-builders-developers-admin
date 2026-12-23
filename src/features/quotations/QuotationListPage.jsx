@@ -1,75 +1,116 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { FilePlus2, FileText, IndianRupee, Plus } from 'lucide-react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
 import { useAuth } from '@/context/AuthContext';
-import { subscribeAllQuotations, subscribeEmployeeQuotations } from '@/services/quotationService';
-import { useSubscription } from '@/hooks/useSubscription';
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { formatINR } from '@/utils/format';
-import { SearchInput } from '@/components/ui/SearchInput';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { PageLoader } from '@/components/ui/Spinner';
-import { QuotationCard } from './components/QuotationCard';
+import { SANS } from '@/theme/quotationTokens';
+import { userUid } from '@/utils/quote';
+import QuotationsList from './components/QuotationsList';
+import QuotationDetail from './components/QuotationDetail';
+
+class DetailBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('[quotation detail crashed]', error, info);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 2000, background: 'rgba(0,0,0,0.85)',
+          color: '#E68A72', padding: 24, fontFamily: 'monospace', fontSize: 13,
+          lineHeight: 1.7, overflow: 'auto',
+        }}>
+          Detail crashed: {String(this.state.error.message || this.state.error)}
+          <br /><br />
+          <button type="button" onClick={this.props.onClose}>Close</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const OWNER_FIELDS = [
+  'createdByUid', 'created_by_uid', 'createdBy', 'employeeId',
+  'employeeUid', 'userId', 'uid',
+];
+
+const ownerMatches = (q, uid) =>
+  !!q && !!uid
+  && OWNER_FIELDS.some((f) => q[f] != null && String(q[f]) === String(uid));
 
 /** Admins see every quotation; employees / guests see only their own. */
 export default function QuotationListPage() {
   const { user, isAdmin } = useAuth();
-  const { data, loading, error } = useSubscription(
-    (onData, onError) =>
-      isAdmin ? subscribeAllQuotations(onData, onError) : subscribeEmployeeQuotations(user.uid, onData, onError),
-    [isAdmin, user.uid],
-  );
-  const [search, setSearch] = useState('');
-  const q = useDebouncedValue(search).trim().toLowerCase();
+  const navigate = useNavigate();
+  const [selected, setSelected] = useState(null);
 
-  const list = useMemo(() => {
-    if (!data) return [];
-    if (!q) return data;
-    return data.filter(
-      (x) =>
-        x.customerName.toLowerCase().includes(q) ||
-        x.plotNumber.toLowerCase().includes(q) ||
-        x.projectName.toLowerCase().includes(q) ||
-        x.createdByName.toLowerCase().includes(q),
-    );
-  }, [data, q]);
-
-  const totalValue = useMemo(() => (data ?? []).reduce((s, x) => s + x.finalTotalAmount, 0), [data]);
+  const canCreate = user?.role !== 'guest';
+  const canDelete = isAdmin || ownerMatches(selected, userUid(user));
 
   return (
-    <div className="page">
-      <div className="row between">
-        <h1 className="page-title">{isAdmin ? 'All Quotations' : 'My Quotations'}</h1>
-        <Link to="/quotations/new" className="btn btn-primary"><Plus size={18} /> New Quotation</Link>
+    <div style={{
+      minHeight: '100%', background: '#f8efe0', color: '#3a2418',
+      padding: '22px 18px 60px', boxSizing: 'border-box',
+    }}>
+      <div style={{ maxWidth: 720, margin: '0 auto' }}>
+        <div style={{
+          display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 18,
+        }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{
+              fontFamily: SANS, fontSize: 11, fontWeight: 700, letterSpacing: '0.14em',
+              textTransform: 'uppercase', color: '#b0472a',
+            }}>
+              {user?.name || 'Sai Builders'}
+            </div>
+            <h1 style={{
+              fontFamily: "'Zilla Slab', Georgia, serif", fontSize: 28, fontWeight: 700,
+              color: '#5c1a1f', letterSpacing: '0.01em', margin: '2px 0 0',
+            }}>
+              Quotations
+            </h1>
+          </div>
+
+          {canCreate && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => navigate('/quotations/new')}
+                style={{
+                  padding: '10px 18px', borderRadius: 10, border: 'none',
+                  background: '#5c1a1f', color: '#ffffff', fontWeight: 600,
+                  fontFamily: 'inherit', fontSize: 13, cursor: 'pointer',
+                }}
+              >
+                + New quotation
+              </button>
+            </div>
+          )}
+        </div>
+
+        <QuotationsList user={user} onOpen={(q) => setSelected(q)} />
       </div>
 
-      {!isAdmin && (
-        <div className="pill-row">
-          <div className="pill"><FileText size={18} /><div><small>Quotations</small><strong>{data?.length ?? 0}</strong></div></div>
-          <div className="pill"><IndianRupee size={18} /><div><small>Total Value</small><strong>{formatINR(totalValue)}</strong></div></div>
-        </div>
-      )}
-
-      <SearchInput
-        value={search}
-        onChange={setSearch}
-        placeholder={isAdmin ? 'Search by customer, plot, project or employee…' : 'Search quotations…'}
-      />
-
-      {loading ? (
-        <PageLoader />
-      ) : error ? (
-        <p className="error-text">Error: {error.message}</p>
-      ) : list.length === 0 ? (
-        <EmptyState
-          icon={FilePlus2}
-          title={q ? 'No quotations match your search' : 'No quotations yet'}
-          hint={q ? undefined : 'Create your first quotation to see it here.'}
-        />
-      ) : (
-        <div className="q-list">
-          {list.map((x) => <QuotationCard key={x.id} quotation={x} showCreator={isAdmin} />)}
-        </div>
+      {selected && (
+        <DetailBoundary onClose={() => setSelected(null)}>
+          <QuotationDetail
+            quotation={selected}
+            isAdmin={canDelete}
+            onClose={() => setSelected(null)}
+            onEdit={(q) => navigate(`/quotations/${q.id}/edit`)}
+            onDeleted={() => setSelected(null)}
+          />
+        </DetailBoundary>
       )}
     </div>
   );

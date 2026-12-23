@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Wand2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { FileText, Wand2 } from 'lucide-react';
 import { FACINGS, PLOT_CATEGORIES, PLOT_STATUSES } from '@/config/constants';
 import { formatINR, parseNum } from '@/utils/format';
 import { Modal } from '@/components/ui/Modal';
@@ -7,7 +8,8 @@ import { Field } from '@/components/ui/Field';
 
 const titleCase = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
-export function PlotEditModal({ plot, rates, onSave, onClose }) {
+export function PlotEditModal({ plot, rates, mapName = '', onSave, onClose }) {
+  const navigate = useNavigate();
   const isPlot = plot.type === 'plot';
   const [f, setF] = useState({
     srNo: plot.srNo,
@@ -64,6 +66,19 @@ export function PlotEditModal({ plot, rates, onSave, onClose }) {
       onClose={onClose}
       footer={
         <>
+          {isPlot && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ marginRight: 'auto' }}
+              onClick={() => {
+                onClose();
+                navigate('/quotations/new', { state: { plot, projectName: mapName, rates } });
+              }}
+            >
+              <FileText size={16} /> Create Quotation
+            </button>
+          )}
           <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</button>
         </>

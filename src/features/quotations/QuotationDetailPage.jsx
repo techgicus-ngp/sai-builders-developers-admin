@@ -1,121 +1,97 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FileX, Pencil, Printer, Share2, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+
 import { useAuth } from '@/context/AuthContext';
-import { useToast } from '@/context/ToastContext';
-import { deleteQuotation, getQuotation } from '@/services/quotationService';
-import { errorMessage, formatDate } from '@/utils/format';
-import { usePdfBlob } from '@/hooks/usePdfBlob';
-import { elementToPdfBlob } from '@/utils/quotationPdf';
-import { openWhatsAppText, sharePdfToWhatsApp } from '@/utils/shareQuotation';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { PageLoader } from '@/components/ui/Spinner';
-import { QuotationSheet } from './components/QuotationSheet';
+import { getQuotation } from '@/services/quotationService';
+import { MONO } from '@/theme/quotationTokens';
+import { userUid } from '@/utils/quote';
+import QuotationDetail from './components/QuotationDetail';
 
-function printFileName(q) {
-  const safe = q.customerName.trim().replace(/[^A-Za-z0-9 _-]/g, '') || 'Quotation';
-  const d = formatDate(q.quotationDate).replace(/ /g, '');
-  return `Quotation_${safe}_${q.plotNumber ? `Plot${q.plotNumber}_` : ''}${d}`;
-}
-
+/**
+ * /quotations/:id
+ */
 export default function QuotationDetailPage() {
   const { id } = useParams();
-  const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
-  const toast = useToast();
-  const [q, setQ] = useState(undefined);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { user, isAdmin } = useAuth();
 
-  // The off-screen A4 copy of the sheet is turned into a PDF in the background,
-  // so it is already built when Share is tapped.
-  const pdfRef = useRef(null);
-  const { blob, busy: pdfBusy, error: pdfError } = usePdfBlob(q || null, () => elementToPdfBlob(pdfRef.current));
+  const [q, setQ] = useState(null);
+  const [state, setState] = useState('loading');   // loading | ready | missing | denied | failed
+  const [err, setErr] = useState('');
 
   useEffect(() => {
-    getQuotation(id).then(setQ).catch(() => setQ(null));
-  }, [id]);
+    let live = true;
+    setState('loading');
+    getQuotation(id)
+      .then((rec) => {
+        if (!live) return;
+        if (!rec) { setState('missing'); return; }
 
-  if (q === undefined) return <PageLoader />;
-  if (!q || (!isAdmin && q.createdByUid !== user.uid)) {
+        const mine = rec.createdByUid === userUid(user);
+        if (!mine && !isAdmin) { setState('denied'); return; }
+
+        setQ(rec);
+        setState('ready');
+      })
+      .catch((e) => {
+        if (!live) return;
+        setErr(e?.message || 'Could not load this quotation.');
+        setState('failed');
+      });
+    return () => { live = false; };
+  }, [id, user, isAdmin]);
+
+  const close = () => {
+    if (window.history.length > 1) navigate(-1);
+    else navigate('/quotations', { replace: true });
+  };
+
+  const shell = {
+    position: 'fixed', inset: 0, background: '#f8efe0',
+    display: 'grid', placeItems: 'center', padding: 24,
+    fontFamily: MONO, fontSize: 13, color: '#7a655a', textAlign: 'center',
+  };
+
+  if (state === 'loading') return <div style={shell}>Loading quotation…</div>;
+
+  if (state !== 'ready') {
+    const message = {
+      missing: 'That quotation no longer exists.',
+      denied: 'This quotation belongs to another employee.',
+      failed: err,
+    }[state];
+
     return (
-      <div className="screen">
-        <PageHeader title="Quotation Preview" backTo="/quotations" />
-        <EmptyState icon={FileX} title="Quotation not found" action={<Link className="btn btn-primary" to="/quotations">Back to list</Link>} />
+      <div style={shell}>
+        <div>
+          <div style={{ color: '#c8102e', marginBottom: 14, lineHeight: 1.6 }}>
+            {message}
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/quotations', { replace: true })}
+            style={{
+              padding: '11px 18px', borderRadius: 10, background: '#5c1a1f',
+              border: 'none', color: '#ffffff',
+              fontFamily: 'inherit', fontWeight: 600, fontSize: 13, cursor: 'pointer',
+            }}
+          >
+            Quotations
+          </button>
+        </div>
       </div>
     );
   }
 
-  const print = () => {
-    // Browsers use document.title as the default "Save as PDF" file name.
-    const prev = document.title;
-    document.title = printFileName(q);
-    window.print();
-    setTimeout(() => { document.title = prev; }, 500);
-  };
-
-  // Nothing may be awaited before sharePdfToWhatsApp(), or the browser blocks the share sheet.
-  const share = async () => {
-    if (pdfError) return openWhatsAppText(q); // PDF could not be built → text-only message
-    if (!blob) return toast.success('Preparing the PDF… tap Share again in a moment');
-    const result = await sharePdfToWhatsApp(q, blob);
-    if (result === 'fallback') toast.success('PDF downloaded. Attach it in the WhatsApp chat.');
-    return undefined;
-  };
-
-  const remove = async () => {
-    setBusy(true);
-    try {
-      await deleteQuotation(q.id);
-      navigate('/quotations', { replace: true });
-    } catch (e) {
-      toast.error(errorMessage(e));
-      setBusy(false);
-    }
-  };
-
-  const preparing = pdfBusy && !blob;
-
   return (
-    <div className="screen">
-      <PageHeader
-        title="Quotation Preview"
-        backTo="/quotations"
-        actions={
-          <>
-            {isAdmin && <Link to={`/quotations/${q.id}/edit`} className="icon-btn light" title="Edit" aria-label="Edit"><Pencil size={20} /></Link>}
-            <button className="icon-btn light" onClick={print} title="Print / Save PDF" aria-label="Print"><Printer size={20} /></button>
-            <button className="icon-btn light" onClick={share} title="Share PDF on WhatsApp" aria-label="Share"><Share2 size={20} /></button>
-            {isAdmin && <button className="icon-btn light" onClick={() => setConfirmDelete(true)} title="Delete Quotation" aria-label="Delete"><Trash2 size={20} /></button>}
-          </>
-        }
+    <div style={{ position: 'fixed', inset: 0, background: '#f8efe0' }}>
+      <QuotationDetail
+        quotation={q}
+        isAdmin={q.createdByUid === userUid(user) || isAdmin}
+        onClose={close}
+        onEdit={() => navigate(`/quotations/${id}/edit`)}
+        onDeleted={() => navigate('/quotations', { replace: true })}
       />
-
-      <div className="detail">
-        <QuotationSheet q={q} />
-
-        <div className="qs-actions no-print">
-          <button className="btn btn-outline grow" onClick={print}><Printer size={18} /> Print / Save PDF</button>
-          <button className="btn btn-primary grow" onClick={share} disabled={preparing}>
-            <Share2 size={18} /> {preparing ? 'Preparing PDF…' : 'Share PDF on WhatsApp'}
-          </button>
-        </div>
-      </div>
-
-      {/* fixed-width copy used only to make the PDF */}
-      <div className="qs-offscreen" aria-hidden="true">
-        <QuotationSheet q={q} fixed sheetRef={pdfRef} />
-      </div>
-
-      {confirmDelete && (
-        <ConfirmDialog
-          danger busy={busy} title="Delete Quotation" confirmLabel="Delete"
-          message={`Delete quotation for ${q.customerName}? This cannot be undone.`}
-          onConfirm={remove} onClose={() => setConfirmDelete(false)}
-        />
-      )}
     </div>
   );
 }
